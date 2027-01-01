@@ -843,16 +843,15 @@ fn usize32_from_u8arr(arr: &[u8], pos: usize) -> usize {
 fn u8arr_fixed_slice<const LENGTH: usize>(arr: &[u8], pos: usize) -> &[u8; LENGTH] {
     arr[pos..pos + LENGTH].try_into().unwrap()
 }
-/// Decode the byte array starting at `pos` as a null-terminated string.
+/// Decode the byte array starting at `start` as a null-terminated string.
+///
+/// The string also ends after `max_len` bytes or at the end of the array, whichever
+/// comes first, if there is no terminating null.
 fn string_from_u8vec_ntstr1252(arr: &[u8], start: usize, max_len: usize) -> String {
-    let mut end: usize = start;
-    while let 1.. = arr[end] {
-        end += 1;
-        if end - start > max_len {
-            break;
-        }
-    }
-    win1252_decode(&arr[start..end])
+    let tail = arr.get(start..).unwrap_or(&[]);
+    let field = &tail[..tail.len().min(max_len)];
+    let len = field.iter().position(|&b| b == 0).unwrap_or(field.len());
+    win1252_decode(&field[..len])
 }
 /// Decode the byte array starting at `pos` as a size-prefixed string.
 #[allow(dead_code)]
@@ -869,7 +868,7 @@ fn string_from_u8vec_sizestr1252(arr: &[u8], pos: usize) -> String {
 fn get_globalvars_filename_offset(buf: &[u8], pos: usize) -> usize {
     let mut file_str_start: usize = pos + 4 + 24;
     for _ in ["Init", "Frame", "Beat"] {
-        while let 1.. = buf[file_str_start] {
+        while buf.get(file_str_start).is_some_and(|&b| b != 0) {
             file_str_start += 1;
         }
         file_str_start += 1;

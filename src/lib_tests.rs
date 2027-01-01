@@ -141,16 +141,39 @@ fn test_usize32_from_u8arr_offset() {
 }
 
 #[test]
-#[ignore]
-fn test_string_from_u8vec_ntstr1252() {}
+fn test_string_from_u8vec_ntstr1252() {
+    let cases: [(&[u8], usize, usize, &str); 6] = [
+        (b"abc\0def", 0, 7, "abc"),
+        (b"abc\0def", 4, 7, "def"), // no terminator before end of buffer
+        (b"abcdef\0", 0, 3, "abc"), // no terminator within max_len
+        (b"abc", 3, 3, ""),
+        (b"abc", 10, 3, ""), // start beyond end of buffer
+        (
+            &[b'x'; AVS_APE_ID_LEN],
+            0,
+            AVS_APE_ID_LEN,
+            "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        ),
+    ];
+    for (input, start, max_len, expected) in cases {
+        let result = string_from_u8vec_ntstr1252(input, start, max_len);
+        assert_eq!(result, expected, "case {input:?}, {start}, {max_len}");
+    }
+}
 
 #[test]
 #[ignore]
 fn test_string_from_u8vec_sizestr1252() {}
 
 #[test]
-#[ignore]
-fn test_get_globalvars_filename_offset() {}
+fn test_get_globalvars_filename_offset() {
+    let mut buf = vec![0u8; 4 + 24];
+    buf.extend(b"init\0frame\0beat\0file");
+    assert_eq!(get_globalvars_filename_offset(&buf, 0), 28 + 5 + 6 + 5);
+    // must not panic on truncated data
+    get_globalvars_filename_offset(&buf[..30], 0);
+    get_globalvars_filename_offset(&buf[..10], 0);
+}
 
 #[test]
 #[ignore]
