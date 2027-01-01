@@ -162,6 +162,31 @@ fn test_string_from_u8vec_ntstr1252() {
 }
 
 #[test]
+fn test_old_ape_ids_of_builtin_effects() {
+    let resource_specs = HashMap::from(RESOURCE_SPECS_DATA);
+    let cases = [
+        ("Winamp Text v1", 132, ResourceType::Font),
+        ("Winamp AVIAPE v1", 12, ResourceType::Video),
+        ("Nullsoft Picture Rendering v1", 20, ResourceType::Image),
+    ];
+    for (id, offset, expected_rtype) in cases {
+        let mut data = vec![0u8; offset];
+        data.extend(b"resource\0");
+        let mut buf = AVS_APE_SEPARATOR.to_le_bytes().to_vec();
+        buf.extend(id.as_bytes());
+        buf.resize(SIZE_INT32 + AVS_APE_ID_LEN, 0);
+        buf.extend((data.len() as u32).to_le_bytes());
+        buf.extend(data);
+        let results =
+            scan_components(&buf, 0, buf.len(), &"".to_string(), &resource_specs)
+                .unwrap();
+        let found: Vec<_> =
+            results.keys().map(|r| (r.rtype, r.string.as_str())).collect();
+        assert_eq!(found, [(expected_rtype, "resource")], "{id}");
+    }
+}
+
+#[test]
 #[ignore]
 fn test_string_from_u8vec_sizestr1252() {}
 

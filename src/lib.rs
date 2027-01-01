@@ -211,11 +211,22 @@ struct ResourceFile {
     path: String,
 }
 
+/// Create an APE [CompID] from an ID string, filling the rest with zero.
+const fn ape_id(s: &[u8]) -> CompID {
+    let mut id = [0u8; AVS_APE_ID_LEN];
+    let mut i = 0;
+    while i < s.len() {
+        id[i] = s[i];
+        i += 1;
+    }
+    CompID::Ape(id)
+}
+
 /// A list of selected AVS effects with resources, keyed by their `CompID`s.
 ///
 /// This list of tuples will be turned into a [HashMap] at the beginning of
 /// [get_depends], because they can't be statically initialized in Rust (yet?).
-const RESOURCE_SPECS_DATA: [(CompID, ResourceSpec); 9] = [
+const RESOURCE_SPECS_DATA: [(CompID, ResourceSpec); 12] = [
     (
         CompID::Builtin(10),
         ResourceSpec {
@@ -311,6 +322,40 @@ const RESOURCE_SPECS_DATA: [(CompID, ResourceSpec); 9] = [
         ResourceSpec {
             name: "Picture II",
             offset: FieldOffset::Constant(0),
+            ftype: FieldType::NtStr(WIN32_MAX_PATH),
+            rtype: ResourceType::Image,
+            empty_significance: EmptyIs::Error,
+            treat_as_empty: None,
+        },
+    ),
+    // Builtin effects may also be saved under their old APE IDs, with the same data.
+    (
+        ape_id(b"Winamp Text v1"),
+        ResourceSpec {
+            name: "Text",
+            offset: FieldOffset::Constant(132),
+            ftype: FieldType::NtStr(32),
+            rtype: ResourceType::Font,
+            empty_significance: EmptyIs::Default,
+            treat_as_empty: None,
+        },
+    ),
+    (
+        ape_id(b"Winamp AVIAPE v1"),
+        ResourceSpec {
+            name: "AVI",
+            offset: FieldOffset::Constant(12),
+            ftype: FieldType::NtStr(WIN32_MAX_PATH),
+            rtype: ResourceType::Video,
+            empty_significance: EmptyIs::Error,
+            treat_as_empty: None,
+        },
+    ),
+    (
+        ape_id(b"Nullsoft Picture Rendering v1"),
+        ResourceSpec {
+            name: "Picture",
+            offset: FieldOffset::Constant(20),
             ftype: FieldType::NtStr(WIN32_MAX_PATH),
             rtype: ResourceType::Image,
             empty_significance: EmptyIs::Error,
