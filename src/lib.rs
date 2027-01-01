@@ -419,7 +419,7 @@ fn scan_dirs_and_preset_files(
         Ok(resources)
     } else {
         let file_path_str = decode_path_str(file_path);
-        if file_path_str.ends_with(".avs") {
+        if file_path_str.to_ascii_lowercase().ends_with(".avs") {
             return scan_preset_file(file_path, &file_path_str, resource_specs);
         }
         Ok(BTreeMap::new())
@@ -704,7 +704,7 @@ fn find_ape_files(winamp_dir: &Path) -> Vec<ApeBinary> {
             Ok(entry) => {
                 if !entry.path().is_dir() {
                     let file_path_str = decode_path_str(&entry.path());
-                    if file_path_str.ends_with(".ape") {
+                    if file_path_str.to_ascii_lowercase().ends_with(".ape") {
                         ape_files.push(ApeBinary {
                             filename: file_path_str.clone(),
                             strings: collect_ape_file_c_strings(
