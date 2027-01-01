@@ -211,11 +211,22 @@ struct ResourceFile {
     path: String,
 }
 
+/// Create an APE [CompID] from an ID string, filling the rest with zero.
+const fn ape_id(s: &[u8]) -> CompID {
+    let mut id = [0u8; AVS_APE_ID_LEN];
+    let mut i = 0;
+    while i < s.len() {
+        id[i] = s[i];
+        i += 1;
+    }
+    CompID::Ape(id)
+}
+
 /// A list of selected AVS effects with resources, keyed by their `CompID`s.
 ///
 /// This list of tuples will be turned into a [HashMap] at the beginning of
 /// [get_depends], because they can't be statically initialized in Rust (yet?).
-const RESOURCE_SPECS_DATA: [(CompID, ResourceSpec); 9] = [
+const RESOURCE_SPECS_DATA: [(CompID, ResourceSpec); 12] = [
     (
         CompID::Builtin(10),
         ResourceSpec {
@@ -311,6 +322,40 @@ const RESOURCE_SPECS_DATA: [(CompID, ResourceSpec); 9] = [
         ResourceSpec {
             name: "Picture II",
             offset: FieldOffset::Constant(0),
+            ftype: FieldType::NtStr(WIN32_MAX_PATH),
+            rtype: ResourceType::Image,
+            empty_significance: EmptyIs::Error,
+            treat_as_empty: None,
+        },
+    ),
+    // Builtin effects may also be saved under their old APE IDs, with the same data.
+    (
+        ape_id(b"Winamp Text v1"),
+        ResourceSpec {
+            name: "Text",
+            offset: FieldOffset::Constant(132),
+            ftype: FieldType::NtStr(32),
+            rtype: ResourceType::Font,
+            empty_significance: EmptyIs::Default,
+            treat_as_empty: None,
+        },
+    ),
+    (
+        ape_id(b"Winamp AVIAPE v1"),
+        ResourceSpec {
+            name: "AVI",
+            offset: FieldOffset::Constant(12),
+            ftype: FieldType::NtStr(WIN32_MAX_PATH),
+            rtype: ResourceType::Video,
+            empty_significance: EmptyIs::Error,
+            treat_as_empty: None,
+        },
+    ),
+    (
+        ape_id(b"Nullsoft Picture Rendering v1"),
+        ResourceSpec {
+            name: "Picture",
+            offset: FieldOffset::Constant(20),
             ftype: FieldType::NtStr(WIN32_MAX_PATH),
             rtype: ResourceType::Image,
             empty_significance: EmptyIs::Error,
@@ -419,7 +464,7 @@ fn scan_dirs_and_preset_files(
         Ok(resources)
     } else {
         let file_path_str = decode_path_str(file_path);
-        if file_path_str.ends_with(".avs") {
+        if file_path_str.to_ascii_lowercase().ends_with(".avs") {
             return scan_preset_file(file_path, &file_path_str, resource_specs);
         }
         Ok(BTreeMap::new())
@@ -704,7 +749,7 @@ fn find_ape_files(winamp_dir: &Path) -> Vec<ApeBinary> {
             Ok(entry) => {
                 if !entry.path().is_dir() {
                     let file_path_str = decode_path_str(&entry.path());
-                    if file_path_str.ends_with(".ape") {
+                    if file_path_str.to_ascii_lowercase().ends_with(".ape") {
                         ape_files.push(ApeBinary {
                             filename: file_path_str.clone(),
                             strings: collect_ape_file_c_strings(
@@ -720,8 +765,8 @@ fn find_ape_files(winamp_dir: &Path) -> Vec<ApeBinary> {
     ape_files
 }
 
-/// Go through a binary .ape file and return a list of byte strings of least length 6
-/// (including null) that decode to only printable ASCII characters.
+/// Go through a binary .ape file and return a list of byte strings of at least length 5
+/// (excluding null) that decode to only printable ASCII characters.
 fn collect_ape_file_c_strings(file_path: &Path, file_path_str: String) -> Vec<String> {
     let mut strings: Vec<String> = Vec::new();
     let ape_file_bytes = match read_binary_file(file_path, &file_path_str) {
@@ -739,7 +784,7 @@ fn collect_ape_file_c_strings(file_path: &Path, file_path_str: String) -> Vec<St
             }
             _ => {
                 // "Texer\0" is the shortest known APE ID string
-                if cur_string.len() > 6 && cur_string.len() < AVS_APE_ID_LEN {
+                if cur_string.len() >= 5 && cur_string.len() < AVS_APE_ID_LEN {
                     strings.push(cur_string);
                 }
                 cur_string = String::new();
@@ -801,18 +846,21 @@ fn find_resource_file_match(
 
 /// Search for an APE ID string in all APE files' strings and return the reference to
 /// the first matching one, if any.
+///
+/// Exact matches take precedence over prefix matches, because some APE IDs are prefixes
+/// of strings in other APE files (e.g. "Texer").
 fn find_ape_file_match<'a>(
     ape_id_str: &String,
     ape_files: &'a Vec<ApeBinary>,
 ) -> Option<&'a ApeBinary> {
-    for ape_file in ape_files {
-        for string in ape_file.strings.iter() {
-            if string.starts_with(ape_id_str) {
-                return Some(ape_file);
-            }
-        }
-    }
-    None
+    ape_files
+        .iter()
+        .find(|ape_file| ape_file.strings.iter().any(|s| s == ape_id_str))
+        .or_else(|| {
+            ape_files.iter().find(|ape_file| {
+                ape_file.strings.iter().any(|s| s.starts_with(ape_id_str.as_str()))
+            })
+        })
 }
 
 /// Move elements from source into target, adding the counter values together.
@@ -843,16 +891,15 @@ fn usize32_from_u8arr(arr: &[u8], pos: usize) -> usize {
 fn u8arr_fixed_slice<const LENGTH: usize>(arr: &[u8], pos: usize) -> &[u8; LENGTH] {
     arr[pos..pos + LENGTH].try_into().unwrap()
 }
-/// Decode the byte array starting at `pos` as a null-terminated string.
+/// Decode the byte array starting at `start` as a null-terminated string.
+///
+/// The string also ends after `max_len` bytes or at the end of the array, whichever
+/// comes first, if there is no terminating null.
 fn string_from_u8vec_ntstr1252(arr: &[u8], start: usize, max_len: usize) -> String {
-    let mut end: usize = start;
-    while let 1.. = arr[end] {
-        end += 1;
-        if end - start > max_len {
-            break;
-        }
-    }
-    win1252_decode(&arr[start..end])
+    let tail = arr.get(start..).unwrap_or(&[]);
+    let field = &tail[..tail.len().min(max_len)];
+    let len = field.iter().position(|&b| b == 0).unwrap_or(field.len());
+    win1252_decode(&field[..len])
 }
 /// Decode the byte array starting at `pos` as a size-prefixed string.
 #[allow(dead_code)]
@@ -869,7 +916,7 @@ fn string_from_u8vec_sizestr1252(arr: &[u8], pos: usize) -> String {
 fn get_globalvars_filename_offset(buf: &[u8], pos: usize) -> usize {
     let mut file_str_start: usize = pos + 4 + 24;
     for _ in ["Init", "Frame", "Beat"] {
-        while let 1.. = buf[file_str_start] {
+        while buf.get(file_str_start).is_some_and(|&b| b != 0) {
             file_str_start += 1;
         }
         file_str_start += 1;
