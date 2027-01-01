@@ -765,8 +765,8 @@ fn find_ape_files(winamp_dir: &Path) -> Vec<ApeBinary> {
     ape_files
 }
 
-/// Go through a binary .ape file and return a list of byte strings of least length 6
-/// (including null) that decode to only printable ASCII characters.
+/// Go through a binary .ape file and return a list of byte strings of at least length 5
+/// (excluding null) that decode to only printable ASCII characters.
 fn collect_ape_file_c_strings(file_path: &Path, file_path_str: String) -> Vec<String> {
     let mut strings: Vec<String> = Vec::new();
     let ape_file_bytes = match read_binary_file(file_path, &file_path_str) {
@@ -784,7 +784,7 @@ fn collect_ape_file_c_strings(file_path: &Path, file_path_str: String) -> Vec<St
             }
             _ => {
                 // "Texer\0" is the shortest known APE ID string
-                if cur_string.len() > 6 && cur_string.len() < AVS_APE_ID_LEN {
+                if cur_string.len() >= 5 && cur_string.len() < AVS_APE_ID_LEN {
                     strings.push(cur_string);
                 }
                 cur_string = String::new();
@@ -846,18 +846,21 @@ fn find_resource_file_match(
 
 /// Search for an APE ID string in all APE files' strings and return the reference to
 /// the first matching one, if any.
+///
+/// Exact matches take precedence over prefix matches, because some APE IDs are prefixes
+/// of strings in other APE files (e.g. "Texer").
 fn find_ape_file_match<'a>(
     ape_id_str: &String,
     ape_files: &'a Vec<ApeBinary>,
 ) -> Option<&'a ApeBinary> {
-    for ape_file in ape_files {
-        for string in ape_file.strings.iter() {
-            if string.starts_with(ape_id_str) {
-                return Some(ape_file);
-            }
-        }
-    }
-    None
+    ape_files
+        .iter()
+        .find(|ape_file| ape_file.strings.iter().any(|s| s == ape_id_str))
+        .or_else(|| {
+            ape_files.iter().find(|ape_file| {
+                ape_file.strings.iter().any(|s| s.starts_with(ape_id_str.as_str()))
+            })
+        })
 }
 
 /// Move elements from source into target, adding the counter values together.

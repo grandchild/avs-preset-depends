@@ -187,6 +187,21 @@ fn test_old_ape_ids_of_builtin_effects() {
 }
 
 #[test]
+fn test_find_ape_file_match_prefers_exact() {
+    let ape = |filename: &str, string: &str| ApeBinary {
+        filename: filename.to_string(),
+        strings: vec![string.to_string()],
+    };
+    let ape_files = vec![ape("texer2.ape", "Texer II"), ape("texer.ape", "Texer")];
+    let find = |id: &str| {
+        find_ape_file_match(&id.to_string(), &ape_files).map(|a| a.filename.as_str())
+    };
+    assert_eq!(find("Texer"), Some("texer.ape"));
+    assert_eq!(find("Texer I"), Some("texer2.ape")); // prefix fallback
+    assert_eq!(find("Other"), None);
+}
+
+#[test]
 #[ignore]
 fn test_string_from_u8vec_sizestr1252() {}
 
